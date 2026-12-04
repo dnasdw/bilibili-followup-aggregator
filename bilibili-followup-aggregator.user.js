@@ -2,7 +2,7 @@
 // @name         B站关注动态聚合器 - 视频补课与增量归档
 // @name:en      Bilibili Follow Feed Aggregator - Video Backfill & Incremental Archive
 // @namespace    https://github.com/dnasdw
-// @version      2.8.8
+// @version      2.8.9
 // @description  聚合全部关注UP主的视频动态（正式投稿+动态视频），按发布时间重建完整时间线。绕过B站关注动态页只能回看约75天历史的限制：支持从任意日期回溯补课（可扫到每个UP的第一条动态）、增量归档、断点续扫、新关注UP自动补全；追番追剧与订阅合集同步入库；联合投稿自动识别主UP主；观看历史本地存档（全类型收录，不受官方自动删除影响）；多设备迁移
 // @description:en  Aggregate video dynamics (uploads + dynamic videos) from all followed creators into one timeline. Bypasses bilibili's ~75-day follow-feed history limit: backfill from any date (down to each creator's very first post), incremental updates, resumable scans, auto-backfill for newly followed creators; bangumi/drama and subscribed seasons synced in; joint uploads attributed to the primary uploader; watch history archived locally (all item types, immune to server-side auto-deletion); JSON export/import for migration.
 // @author       dnasdw
@@ -187,6 +187,19 @@
                     // unsubscribe cleanup can judge them accurately
                     if (!ex.seasonId && v.seasonId) ex.seasonId = v.seasonId;
                     if (!ex.seasonName && v.seasonName) ex.seasonName = v.seasonName;
+                    // a record first archived by the history lane carries the
+                    // WATCH time as pubTs (history lane may be scanned first -
+                    // queue interleaving + parallel workers). The first arrival
+                    // of an authoritative publish-time source (follow / season /
+                    // pgc) corrects it. pubTsView marks it explicitly; the
+                    // pubTs===viewAt fingerprint also heals records polluted
+                    // before the marker existed.
+                    const incomingAuthoritative = (v.sources || []).some((s) => s !== 'history');
+                    if (incomingAuthoritative && v.pubTs && v.pubTs !== ex.pubTs
+                        && (ex.pubTsView || (ex.viewAt && ex.pubTs === ex.viewAt))) {
+                        ex.pubTs = v.pubTs;
+                        delete ex.pubTsView;
+                    }
                     if (!ex.ownerVerified && v.upMid && ex.upMid && v.upMid !== ex.upMid) {
                         conflicts.push({ bvid: ex.bvid, mids: [ex.upMid, v.upMid] });
                     }
@@ -474,6 +487,9 @@
                     bvid: id,
                     title: title || '(无标题)',
                     pubTs: viewAt, // history-only entries live on the watch timeline
+                    pubTsView: true, // this pubTs is a watch-time placeholder:
+                    // the first authoritative publish-time source (follow/
+                    // season/pgc) to merge in replaces it (see mergeVideos)
                     upMid,
                     duration: durSec ? Core.fmtDuration(durSec) : '',
                     badge: it.badge || '',
@@ -568,6 +584,7 @@
             delete v.viewAt;
             delete v.progress;
             delete v.hisKid;
+            delete v.pubTsView; // watch-time placeholder marker goes with it
             if (!v.sources.length) delete state.videos[bvid];
             return true;
         },

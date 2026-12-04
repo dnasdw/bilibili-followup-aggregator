@@ -683,6 +683,45 @@ assertEq(Core.fmtWatchProgress({ progress: 0, duration: '10:21' }), '', 'no prog
 assertEq(Core.fmtWatchProgress({ progress: 100 }), '1:40', 'no duration text -> current position only');
 assertEq(Core.fmtWatchProgress({}), '', 'nothing -> empty');
 
+// mergeVideos: watch-time pollution of pubTs is corrected by authoritative
+// publish-time sources (follow/season/pgc); history-first ordering was the bug
+const pmap = {};
+Core.mergeVideos(pmap, [{ bvid: 'BVp', title: 't', pubTs: 1000, pubTsView: true, viewAt: 1000, upMid: '1', sources: ['history'] }]);
+Core.mergeVideos(pmap, [{ bvid: 'BVp', title: 't', pubTs: 500, upMid: '1', sources: ['follow'] }]);
+assertEq(pmap.BVp.pubTs, 500, 'history-first: authoritative publish time replaces the watch-time placeholder');
+assertEq(pmap.BVp.pubTsView, undefined, 'placeholder marker cleared after correction');
+// follow-first: history never touches pubTs
+const qmap = {};
+Core.mergeVideos(qmap, [{ bvid: 'BVq', title: 't', pubTs: 500, upMid: '1', sources: ['follow'] }]);
+Core.mergeVideos(qmap, [{ bvid: 'BVq', title: 't', pubTs: 900, pubTsView: true, viewAt: 900, upMid: '1', sources: ['history'] }]);
+assertEq(qmap.BVq.pubTs, 500, 'follow-first: publish time untouched by history merge');
+// rewatched twice before follow arrives: the marker still heals
+// (the pubTs===viewAt fingerprint alone would fail here)
+const rmap = {};
+Core.mergeVideos(rmap, [{ bvid: 'BVr', title: 't', pubTs: 100, pubTsView: true, viewAt: 100, upMid: '1', sources: ['history'] }]);
+Core.mergeVideos(rmap, [{ bvid: 'BVr', title: 't', pubTs: 100, pubTsView: true, viewAt: 300, upMid: '1', sources: ['history'] }]);
+assertEq(rmap.BVr.viewAt, 300, 'rewatch refreshes viewAt');
+assertEq(rmap.BVr.pubTs, 100, 'rewatch keeps pubTs (watch placeholder)');
+Core.mergeVideos(rmap, [{ bvid: 'BVr', title: 't', pubTs: 50, upMid: '1', sources: ['follow'] }]);
+assertEq(rmap.BVr.pubTs, 50, 'marker survives rewatch, correction still applies');
+// legacy polluted record (no marker, sources already merged): fingerprint heals it
+const lmap = {};
+Core.mergeVideos(lmap, [{ bvid: 'BVl', title: 't', pubTs: 900, viewAt: 900, upMid: '1', sources: ['history', 'follow'] }]);
+Core.mergeVideos(lmap, [{ bvid: 'BVl', title: 't', pubTs: 500, upMid: '1', sources: ['follow'] }]);
+assertEq(lmap.BVl.pubTs, 500, 'legacy watch-time pollution healed by the pubTs===viewAt fingerprint');
+// season lane is authoritative too
+const smap = {};
+Core.mergeVideos(smap, [{ bvid: 'BVs', title: 't', pubTs: 800, pubTsView: true, viewAt: 800, upMid: '1', sources: ['history'] }]);
+Core.mergeVideos(smap, [{ bvid: 'BVs', title: 't', pubTs: 600, upMid: '1', sources: ['season'] }]);
+assertEq(smap.BVs.pubTs, 600, 'season source also corrects the placeholder');
+// watch time equals publish time: nothing to churn
+const emap = {};
+Core.mergeVideos(emap, [{ bvid: 'BVe', title: 't', pubTs: 700, pubTsView: true, viewAt: 700, upMid: '1', sources: ['history'] }]);
+Core.mergeVideos(emap, [{ bvid: 'BVe', title: 't', pubTs: 700, upMid: '1', sources: ['follow'] }]);
+assertEq(emap.BVe.pubTs, 700, 'equal times: pubTs stays correct');
+// the parser marks its records so the marker exists from the start
+assertEq(Core.parseHistoryCursorPage(histJson, 0).videos[0].pubTsView, true, 'history parser marks pubTs as view-time placeholder');
+
 // ---- summary ----
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);
