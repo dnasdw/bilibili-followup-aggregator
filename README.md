@@ -120,7 +120,7 @@
 
 ```bash
 node --check bilibili-followup-aggregator.user.js   # 语法检查
-node tests/bfua-test.js                              # 248 项断言（含 wbi 官方向量）
+node tests/bfua-test.js                              # 252 项断言（含 wbi 官方向量）
 ```
 
 ## 许可证

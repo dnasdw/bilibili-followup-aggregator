@@ -709,6 +709,22 @@ const lmap = {};
 Core.mergeVideos(lmap, [{ bvid: 'BVl', title: 't', pubTs: 900, viewAt: 900, upMid: '1', sources: ['history', 'follow'] }]);
 Core.mergeVideos(lmap, [{ bvid: 'BVl', title: 't', pubTs: 500, upMid: '1', sources: ['follow'] }]);
 assertEq(lmap.BVl.pubTs, 500, 'legacy watch-time pollution healed by the pubTs===viewAt fingerprint');
+// THE 2.8.9 failure: viewAt drifted (rewatched after archiving, history lane
+// refreshes viewAt on every full pull) -> fingerprint broken, record never
+// healed. Suspecting "has a history source and pubTs not locked" must be
+// enough; value fingerprints are too fragile.
+const dmap = {};
+Core.mergeVideos(dmap, [{ bvid: 'BVd', title: 't', pubTs: 900, viewAt: 1200, upMid: '1', sources: ['history', 'follow'] }]);
+Core.mergeVideos(dmap, [{ bvid: 'BVd', title: 't', pubTs: 500, upMid: '1', sources: ['follow'] }]);
+assertEq(dmap.BVd.pubTs, 500, 'pollution heals even when viewAt drifted past pubTs (no value fingerprint)');
+// corrected once -> locked: publish-time sources never churn each other's value
+Core.mergeVideos(dmap, [{ bvid: 'BVd', title: 't', pubTs: 480, upMid: '1', sources: ['season'] }]);
+assertEq(dmap.BVd.pubTs, 500, 'pubTsExact lock: no oscillation between publish-time sources');
+Core.mergeVideos(dmap, [{ bvid: 'BVd', title: 't', pubTs: 490, upMid: '1', sources: ['follow'] }]);
+assertEq(dmap.BVd.pubTs, 500, 'lock holds against later follow merges too');
+// the marker-based correction locks the same way
+Core.mergeVideos(pmap, [{ bvid: 'BVp', title: 't', pubTs: 490, upMid: '1', sources: ['season'] }]);
+assertEq(pmap.BVp.pubTs, 500, 'marker-based correction also locks');
 // season lane is authoritative too
 const smap = {};
 Core.mergeVideos(smap, [{ bvid: 'BVs', title: 't', pubTs: 800, pubTsView: true, viewAt: 800, upMid: '1', sources: ['history'] }]);

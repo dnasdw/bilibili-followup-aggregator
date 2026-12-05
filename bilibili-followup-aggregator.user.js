@@ -2,7 +2,7 @@
 // @name         B站关注动态聚合器 - 视频补课与增量归档
 // @name:en      Bilibili Follow Feed Aggregator - Video Backfill & Incremental Archive
 // @namespace    https://github.com/dnasdw
-// @version      2.8.9
+// @version      2.8.10
 // @description  聚合全部关注UP主的视频动态（正式投稿+动态视频），按发布时间重建完整时间线。绕过B站关注动态页只能回看约75天历史的限制：支持从任意日期回溯补课（可扫到每个UP的第一条动态）、增量归档、断点续扫、新关注UP自动补全；追番追剧与订阅合集同步入库；联合投稿自动识别主UP主；观看历史本地存档（全类型收录，不受官方自动删除影响）；多设备迁移
 // @description:en  Aggregate video dynamics (uploads + dynamic videos) from all followed creators into one timeline. Bypasses bilibili's ~75-day follow-feed history limit: backfill from any date (down to each creator's very first post), incremental updates, resumable scans, auto-backfill for newly followed creators; bangumi/drama and subscribed seasons synced in; joint uploads attributed to the primary uploader; watch history archived locally (all item types, immune to server-side auto-deletion); JSON export/import for migration.
 // @author       dnasdw
@@ -191,13 +191,18 @@
                     // WATCH time as pubTs (history lane may be scanned first -
                     // queue interleaving + parallel workers). The first arrival
                     // of an authoritative publish-time source (follow / season /
-                    // pgc) corrects it. pubTsView marks it explicitly; the
-                    // pubTs===viewAt fingerprint also heals records polluted
-                    // before the marker existed.
+                    // pgc) corrects it. Suspect = the record has a history
+                    // source and its pubTs has not been locked to an
+                    // authoritative value yet; value fingerprints (pubTs===
+                    // viewAt) proved too fragile because the history lane
+                    // refreshes viewAt on every full pull. Once corrected, the
+                    // pubTsExact lock prevents publish-time sources from
+                    // churning each other's (near-equal) values.
                     const incomingAuthoritative = (v.sources || []).some((s) => s !== 'history');
-                    if (incomingAuthoritative && v.pubTs && v.pubTs !== ex.pubTs
-                        && (ex.pubTsView || (ex.viewAt && ex.pubTs === ex.viewAt))) {
+                    if (incomingAuthoritative && v.pubTs && v.pubTs !== ex.pubTs && !ex.pubTsExact
+                        && (ex.pubTsView || (ex.sources || []).indexOf('history') !== -1)) {
                         ex.pubTs = v.pubTs;
+                        ex.pubTsExact = true;
                         delete ex.pubTsView;
                     }
                     if (!ex.ownerVerified && v.upMid && ex.upMid && v.upMid !== ex.upMid) {
